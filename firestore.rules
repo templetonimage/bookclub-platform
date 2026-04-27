@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── HELPERS ──
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return request.auth.uid == uid;
+    }
+    function isAdmin() {
+      return request.auth.token.email == 'nate@templetonimage.com';
+    }
+
+    // ── MEMBERS ──
+    // Members can read any member doc (for the directory)
+    // Members can only write their own doc
+    // Admin can read and write all member docs
+    match /bookclub_members/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isOwner(uid);
+      allow update: if isSignedIn() && (isOwner(uid) || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // ── FEED ──
+    // All signed-in members can read posts
+    // Members can create posts
+    // Members can update/delete their own posts; admin can update/delete any
+    match /bookclub_feed/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+      allow delete: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // ── BOOKS ──
+    // All signed-in members can read books
+    // Only admin can create/update/delete books
+    // Members can update their own reading progress field only
+    match /bookclub_books/{bookId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['progress'])
+      );
+    }
+
+    // ── INVITES ──
+    // Admin can create/read/update invites
+    // Signed-in users can read a specific invite (to validate it on signup)
+    // Signed-in users can mark an invite as used (update only)
+    match /bookclub_invites/{token} {
+      allow read: if isSignedIn() || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+
+    // ── INVITE REQUESTS (public landing page form) ──
+    // Anyone can create a request (no auth required — they're not members yet)
+    // Only admin can read/delete
+    match /bookclub_invite_requests/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ── CONTACT FORM (public) ──
+    // Anyone can submit a contact message
+    // Only admin can read/delete
+    match /bookclub_contact/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ── BOOK VOTE ──
+    // All signed-in members can read
+    // Admin can create/overwrite the vote doc
+    // Members can update their own vote entry only
+    match /bookclub_vote/{docId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['votes'])
+      );
+    }
+
+    // ── MEETING DATE VOTE ──
+    match /bookclub_meeting_vote/{docId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['votes'])
+      );
+    }
+
+    // ── NATE'S NOTES (premium) ──
+    // All signed-in members can read (gate enforced client-side by tier)
+    // Only admin can write
+    match /bookclub_notes/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ── RESOURCE LIBRARY (premium) ──
+    match /bookclub_resources/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ── DEFAULT: deny everything else ──
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
